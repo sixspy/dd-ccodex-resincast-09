@@ -7,6 +7,15 @@ from typing import Any
 from backend.casting import jobs as job_svc
 
 
+def shipped_total(conn: sqlite3.Connection) -> int:
+    """已出厂只数正式出库放行行（shipped=1），不认工单状态、不认影子稿。"""
+    return int(
+        conn.execute(
+            "SELECT COUNT(*) FROM outbound_releases WHERE shipped = 1"
+        ).fetchone()[0]
+    )
+
+
 def daily_summary(conn: sqlite3.Connection) -> dict[str, Any]:
     buckets = job_svc.metrics_buckets(conn)
     trials = conn.execute(
@@ -15,10 +24,14 @@ def daily_summary(conn: sqlite3.Connection) -> dict[str, Any]:
     scrap = conn.execute(
         "SELECT COUNT(*) FROM casting_jobs WHERE status IN ('整模报废','影子隔离')"
     ).fetchone()[0]
+    # 已出厂只认真式出库放行行（shipped=1），不以工单状态为准：
+    # 真空格空白时即便状态被误改，报表的已出厂也不得先涨。
+    shipped = shipped_total(conn)
     return {
         "buckets": buckets,
         "trial_jobs": int(trials),
         "scrap_or_shadow": int(scrap),
+        "shipped": int(shipped),
     }
 
 

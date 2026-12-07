@@ -15,6 +15,7 @@ createApp({
       bays: [],
       pails: [],
       samples: [],
+      gates: [],
       handbook: [],
       molds: [],
       flash: '',
@@ -52,6 +53,8 @@ createApp({
       this.pails = p.items;
       const s = await RcApi.samples();
       this.samples = s.items;
+      const g = await RcApi.stampGates();
+      this.gates = g.items;
       const h = await RcApi.handbook();
       this.handbook = h.sections;
       const molds = await RcApi.molds();
@@ -84,6 +87,29 @@ createApp({
         this.flashErr = true;
       }
     },
+    async onStamp({ jobId, vacuum, hardness }) {
+      try {
+        await RcApi.stamp(jobId, vacuum, hardness);
+        this.flash = vacuum ? '真空达标戳已盖' : '硬度戳已盖';
+        this.flashErr = false;
+        await this.refresh();
+      } catch (e) {
+        this.flash = e.message;
+        this.flashErr = true;
+      }
+    },
+    async onOutbound(jobId) {
+      try {
+        await RcApi.outbound(jobId);
+        this.flash = '双戳齐全，夹子合上，正式出库';
+        this.flashErr = false;
+        await this.refresh();
+      } catch (e) {
+        this.flash = `退回：${e.message}`;
+        this.flashErr = true;
+        await this.refresh();
+      }
+    },
   },
   template: `
     <div class="rc-shell">
@@ -104,10 +130,11 @@ createApp({
         <div v-if="flash" :class="['rc-flash', flashErr ? 'err' : 'ok']">{{ flash }}</div>
         <metric-dashboard v-show="tab==='dash'" :tiles="tiles" :busy-bays="busyBays" :low-pails="lowPails"
           @open-pour="openPour" @open-claim="openClaim" />
-        <jobs-desk v-show="tab==='jobs'" :items="jobs" />
+        <jobs-desk v-show="tab==='jobs'" :items="jobs" :gates="gates" />
         <cure-desk v-show="tab==='cure'" :items="bays" />
         <inventory-desk v-show="tab==='inv'" :items="pails" />
-        <qa-desk v-show="tab==='qa'" :items="samples" />
+        <qa-desk v-show="tab==='qa'" :items="samples" :gates="gates"
+          @stamp="onStamp" @outbound="onOutbound" />
         <handbook-panel v-show="tab==='book'" :sections="handbook" />
         <div v-if="modal==='pour'" class="rc-modal-backdrop" @click.self="closeModal">
           <div class="rc-modal">

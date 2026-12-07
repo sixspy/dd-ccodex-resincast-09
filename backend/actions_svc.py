@@ -10,8 +10,10 @@ from backend.config import (
     JOB_STATUS_DEMOLD,
     JOB_STATUS_DRAFT,
     JOB_STATUS_POURING,
+    JOB_STATUS_RELEASE,
     JOB_STATUS_SCRAP,
     JOB_STATUS_SHADOW,
+    JOB_STATUS_SHIPPED,
 )
 from backend.cure import bays as bay_svc
 from backend.db import utc_now
@@ -250,3 +252,67 @@ def pre_demold_gate_for_next(
         return
     if prev["status"] == JOB_STATUS_DEMOLD and not int(prev["demold_checked"]):
         raise RuleError("脱模未点检禁开下一模")
+
+
+def release_outbound(
+    conn: sqlite3.Connection, *, job_id: int, operator: str
+) -> dict[str, Any]:
+    """出库放行写口（甲口径：真空戳与硬度戳同一事务，缺一整包取消）。
+
+    - BEGIN IMMEDIATE 取写锁，两个出库员并发时串行化，杜绝无锁双成功；
+    - 同一事务内核对双戳并写正式出库行，任一缺失则回滚，正式栏零改；
+    - 不放行不扣料桶，指标台已出厂不跳。
+    """
+    job = job_svc.get_job(conn, job_id)
+    if job["status"] not in (JOB_STATUS_RELEASE, JOB_STATUS_SHIPPED):
+        raise RuleError("仅合格待出工单可出库放行")
+
+    started_here = not conn.in_transaction
+    if started_here:
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:  # 另一出库员正持写锁
+            raise RuleError("出库放行正被另一出库员处理，请重试") from exc
+    try:
+        # 幂等闸：已合上的夹子不得再写第二张正式放行
+        dup = conn.execute(
+            "SELECT id FROM outbound_releases WHERE job_id = ? AND shipped = 1",
+            (job_id,),
+        ).fetchone()
+        if dup or job["status"] == JOB_STATUS_SHIPPED:
+            raise RuleError("该工单已正式出库，禁止重复放行")
+
+        stamp = conn.execute(
+            "SELECT * FROM release_stamps WHERE job_id = ?", (job_id,)
+        ).fetchone()
+        vacuum = int(stamp["vacuum_stamp"]) if stamp else 0
+        hardness = int(stamp["hardness_stamp"]) if stamp else 0
+        # 双戳闸（开切空桩 release_dual_stamp）：真空格或硬度格空白，
+        # 夹子保持打开，整包回滚。规则在持锁事务内核验，不另开提交。
+        from backend.open_cuts.release_dual_stamp import enforce_stub
+
+        enforce_stub(
+            {"vacuum_stamp": vacuum, "hardness_stamp": hardness}
+        )
+
+        now = utc_now()
+        conn.execute(
+            """
+            INSERT INTO outbound_releases
+            (job_id, vacuum_stamp, hardness_stamp, shipped, released_at, operator)
+            VALUES (?,?,?,1,?,?)
+            """,
+            (job_id, vacuum, hardness, now, operator),
+        )
+        conn.execute(
+            "UPDATE casting_jobs SET status = ?, updated_at = ?, operator = ? WHERE id = ?",
+            (JOB_STATUS_SHIPPED, now, operator, job_id),
+        )
+        job_svc.append_timeline(conn, job_id, "出库放行", "双戳齐全，夹子合上出厂")
+        if started_here:
+            conn.commit()
+    except Exception:
+        if started_here:
+            conn.rollback()
+        raise
+    return job_svc.get_job(conn, job_id)

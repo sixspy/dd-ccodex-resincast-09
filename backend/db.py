@@ -122,6 +122,16 @@ CREATE TABLE IF NOT EXISTS release_stamps (
   operator TEXT DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS outbound_releases (
+  id INTEGER PRIMARY KEY,
+  job_id INTEGER NOT NULL REFERENCES casting_jobs(id),
+  vacuum_stamp INTEGER NOT NULL DEFAULT 0,
+  hardness_stamp INTEGER NOT NULL DEFAULT 0,
+  shipped INTEGER NOT NULL DEFAULT 0,
+  released_at TEXT NOT NULL,
+  operator TEXT DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS job_timeline (
   id INTEGER PRIMARY KEY,
   job_id INTEGER NOT NULL REFERENCES casting_jobs(id),

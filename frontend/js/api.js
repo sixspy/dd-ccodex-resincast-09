@@ -49,4 +49,14 @@ const RcApi = {
   },
   handbook() { return this.json('/api/handbook'); },
   openCuts() { return this.json('/api/open-cuts'); },
+  stampGates() { return this.json('/api/qa/stamp-gates'); },
+  stamp(jobId, vacuum, hardness) {
+    return this.json(`/api/qa/stamp/${jobId}`, {
+      method: 'POST',
+      body: JSON.stringify({ vacuum, hardness }),
+    });
+  },
+  outbound(jobId) {
+    return this.json(`/api/actions/outbound/${jobId}`, { method: 'POST' });
+  },
 };

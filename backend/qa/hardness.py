@@ -190,3 +190,69 @@ def stamp_release(
             "SELECT * FROM release_stamps WHERE job_id = ?", (job_id,)
         ).fetchone()
     )  # type: ignore[return-value]
+
+
+def reconcile_stamp_gate(
+    conn: sqlite3.Connection, job_id: int
+) -> dict[str, Any]:
+    """硬度页双戳对账：真空戳与硬度戳两枚都在才算齐全。
+
+    - 单枚硬度戳不得被标成双戳齐全（单戳不得冒充双戳）；
+    - 甲口径下不存在影子放行稿，任何单戳状态都不可升正、不可放行；
+    - 真空格空白时夹子保持打开（clip_open=True）。
+    """
+    row = conn.execute(
+        "SELECT * FROM release_stamps WHERE job_id = ?", (job_id,)
+    ).fetchone()
+    vacuum = int(row["vacuum_stamp"]) if row else 0
+    hardness = int(row["hardness_stamp"]) if row else 0
+    dual_complete = bool(vacuum and hardness)
+    return {
+        "job_id": job_id,
+        "vacuum_stamp": vacuum,
+        "hardness_stamp": hardness,
+        "dual_complete": dual_complete,
+        "clip_open": not dual_complete,
+        # 甲口径无影子升正：只有双戳齐全才具备放行资格
+        "promotable": dual_complete,
+    }
+
+
+def list_stamp_gates(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """硬度页骑缝对账：每个待出/已出厂工单的两枚戳与夹子开合。"""
+    rows = conn.execute(
+        """
+        SELECT j.id AS job_id, j.job_code, j.status,
+               COALESCE(s.vacuum_stamp, 0) AS vacuum_stamp,
+               COALESCE(s.hardness_stamp, 0) AS hardness_stamp,
+               EXISTS (SELECT 1 FROM outbound_releases o
+                       WHERE o.job_id = j.id AND o.shipped = 1) AS shipped,
+               EXISTS (SELECT 1 FROM pour_events e
+                       WHERE e.job_id = j.id AND e.event_type = '固化入房') AS cured
+        FROM casting_jobs j
+        LEFT JOIN release_stamps s ON s.job_id = j.id
+        WHERE j.status IN ('待脱模', '合格待出', '已出厂')
+        ORDER BY j.id
+        """
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        vacuum = int(r["vacuum_stamp"])
+        hardness = int(r["hardness_stamp"])
+        dual = bool(vacuum and hardness)
+        out.append(
+            {
+                "job_id": int(r["job_id"]),
+                "job_code": r["job_code"],
+                "status": r["status"],
+                "vacuum_stamp": vacuum,
+                "hardness_stamp": hardness,
+                "dual_complete": dual,
+                "clip_open": not dual,
+                "shipped": bool(r["shipped"]),
+                # 固化曲线走完只是热历史，补不上真空戳
+                "cured_ever": bool(r["cured"]),
+                "promotable": dual,
+            }
+        )
+    return out

@@ -150,3 +150,65 @@
   border: 1px solid #ffb74d;
   border-radius: 14px;
 }
+.rc-hint {
+  font-size: 0.82rem;
+  color: #d7b885;
+  opacity: 0.85;
+  margin: 0.35rem 0;
+}
+.rc-stamp {
+  display: inline-block;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.rc-stamp.on {
+  background: rgba(56, 142, 60, 0.3);
+  color: #b9f6ca;
+  border-color: #66bb6a;
+}
+.rc-stamp.blank {
+  background: rgba(120, 120, 120, 0.18);
+  color: #b0a88f;
+  border-style: dashed;
+  border-color: rgba(200, 200, 200, 0.4);
+}
+.rc-clip {
+  display: inline-block;
+  padding: 0.12rem 0.5rem;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.rc-clip.open {
+  background: rgba(239, 108, 0, 0.25);
+  color: #ffd180;
+  border: 1px solid #ff9800;
+}
+.rc-clip.shut {
+  background: rgba(56, 142, 60, 0.25);
+  color: #b9f6ca;
+  border: 1px solid #66bb6a;
+}
+.rc-mini {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.78rem;
+  margin: 0.1rem;
+}
+.rc-shipped {
+  color: #b9f6ca;
+  font-weight: 600;
+}
+.rc-tile-shipped {
+  border-color: #66bb6a;
+}
+.rc-rule-banner {
+  border-color: #ff9800;
+  background: rgba(255, 152, 0, 0.12);
+}
+.rc-rule-banner h3 {
+  color: #ffcc80;
+  margin-top: 0;
+}

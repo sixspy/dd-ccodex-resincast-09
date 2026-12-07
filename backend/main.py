@@ -135,6 +135,7 @@ def api_metrics_summary(
             "固化中": buckets["curing"],
             "待脱模": buckets["demold_pending"],
             "合格待出": buckets["release_ready"],
+            "已出厂": reports_svc.shipped_total(conn()),
         },
         "buckets": buckets,
         "busy_bays": busy_bays,
@@ -361,6 +362,62 @@ def api_qa_release(
     return {"ok": True, "job": job}
 
 
+class StampBody(BaseModel):
+    vacuum: bool = False
+    hardness: bool = False
+
+
+@app.post("/api/qa/stamp/{job_id}")
+def api_qa_stamp(
+    job_id: int,
+    body: StampBody,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    item = qa_svc.stamp_release(
+        conn(),
+        job_id,
+        vacuum=body.vacuum,
+        hardness=body.hardness,
+        operator=user["username"],
+    )
+    return {"ok": True, "stamp": item}
+
+
+@app.get("/api/qa/stamp-gates")
+def api_qa_stamp_gates(
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    _user(authorization, x_token)
+    return {"ok": True, "items": qa_svc.list_stamp_gates(conn())}
+
+
+@app.get("/api/qa/stamps/{job_id}")
+def api_qa_stamp_view(
+    job_id: int,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    _user(authorization, x_token)
+    view = qa_svc.reconcile_stamp_gate(conn(), job_id)
+    return {"ok": True, "stamp": view, "dual_complete": view["dual_complete"]}
+
+
+@app.post("/api/actions/outbound/{job_id}")
+def api_actions_outbound(
+    job_id: int,
+    authorization: str | None = Header(None),
+    x_token: str | None = Header(None),
+):
+    user = _user(authorization, x_token, write=True)
+    job = actions_svc.release_outbound(
+        conn(), job_id=job_id, operator=user["username"]
+    )
+    return {"ok": True, "job": job}
+
+
 @app.get("/api/cure/bays")
 def api_bays(
     authorization: str | None = Header(None), x_token: str | None = Header(None)
@@ -405,6 +462,19 @@ def api_handbook(
 ):
     _user(authorization, x_token)
     sections = ref_catalog.handbook_sections()
+    # 出厂口诀固定置顶：仅作现场提示，不能代替真空达标戳这枚实体章
+    sections.insert(
+        0,
+        {
+            "id": "dual-stamp-rule",
+            "title": "出库双戳铁律（口诀不代替戳记）",
+            "body": (
+                "合夹前用手摸到两枚凸起的戳：真空达标戳与硬度戳，摸到一枚就退回；"
+                "真空格空白夹子保持打开。口诀、固化热历史都不能充当第二枚戳；"
+                "缺戳不放行、不扣料桶、已出厂不计数。"
+            ),
+        },
+    )
     for i, p in enumerate(ops_manual.chunk(12), start=1):
         sections.append({"id": f"ops-{i}", "title": f"班务口播 {i}", "body": p})
     return {"ok": True, "sections": sections}
